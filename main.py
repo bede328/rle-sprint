@@ -93,6 +93,13 @@ def _sparse(s, alphabet):
     return b''.join(parts)
 
 def encode(s):
+    """Run-length encode lowercase bytes: each maximal run as letter + count.
+
+    Fast paths (single run, sparse, periodic, no adjacent equal letters) are
+    only taken after exact verification; everything else goes through the
+    chunked SWAR encoder in _encode_chunk, with runs crossing a chunk
+    boundary merged through the pending-run state below.
+    """
     n = len(s)
     if n == 0:
         return b''
@@ -126,7 +133,9 @@ def encode(s):
                         unit[0::2] = pattern
                         unit[1::2] = b'1' * p
                         return (bytes(unit) * ((n + p - 1) // p))[:2 * n]
-    block = 16384
+    # 24 KiB blocks: ones/ones127 are built once and reused for every full
+    # block, and a block without long runs exits the doubling count early.
+    block = 24576
     if n <= block:
         ones = int.from_bytes(b'\x01' * n, 'little')
         return bytes(_encode_chunk(s, ones, ones * 127)).replace(b':', b'10')
